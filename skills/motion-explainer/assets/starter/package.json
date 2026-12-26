@@ -1,0 +1,10 @@
+{
+  "name": "motion-explainer-starter",
+  "private": true,
+  "scripts": {
+    "wide": "node film.cjs",
+    "square": "node film.cjs --square",
+    "proof": "node film.cjs --proof 0 2.7 4.5 6 7.4 9.5 11.8"
+  },
+  "dependencies": { "@napi-rs/canvas": "1.2.0" }
+}

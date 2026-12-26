@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+skills/motion-explainer/assets/starter/*.mp4
+skills/motion-explainer/assets/starter/*.jpg

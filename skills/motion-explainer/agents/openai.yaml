@@ -1,0 +1,4 @@
+interface:
+  display_name: "技术原理动画"
+  short_description: "根据讲解内容、已有素材和交付需求，选择合适的动画形式与制作工具"
+  default_prompt: "用 $motion-explainer 把我提供的资料做成讲解动画，根据内容和交付场景选择合适的表现形式与制作工具。"
