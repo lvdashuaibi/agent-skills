@@ -13,7 +13,9 @@ for name in ('motion-explainer', 'technical-writing'):
     header = (skill / 'SKILL.md').read_text().split('---', 2)[1]
     meta = yaml.safe_load(header)
     assert meta['name'] == name and 0 < len(meta['description']) <= 1024
-    for md in skill.rglob('*.md'):
+    tracked = subprocess.check_output(['git', 'ls-files', '--', '*.md'], cwd=skill, text=True)
+    for relative in tracked.splitlines():
+        md = skill / relative
         for link in re.findall(r'(?<!!)\[[^\]]+\]\(([^)]+)\)', md.read_text()):
             if '://' not in link:
                 assert (md.parent / link.split('#')[0]).exists(), (md, link)
