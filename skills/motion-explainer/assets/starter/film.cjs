@@ -3,9 +3,18 @@ const {createCanvas, loadImage} = require('@napi-rs/canvas')
 const fs = require('node:fs'), sp = require('node:child_process'), {once} = require('node:events')
 const SQUARE = process.argv.includes('--square'), preview = process.argv.includes('--proof')
 const TITLE = '从两帧画面判断移动方向'
-const W = SQUARE ? 1440 : 1920, H = SQUARE ? 1440 : 1080, FPS = 60, D = 12
+// Timed mode uses seconds on the output clock. Its cues belong to this scene.
+const take = process.env.NARRATION_DIR
+const path = require('node:path')
+const track = take ? JSON.parse(fs.readFileSync(path.join(take,'timeline.json'),'utf8')) : null
+const cues = track?.cues
+if (track && !(0 <= cues.open && cues.open < cues.reveal && cues.reveal < cues.travel &&
+               cues.travel < cues.result && cues.result <= track.duration)) {
+  throw new Error('Expected open, reveal, travel, result in speech order')
+}
+const W = SQUARE ? 1440 : 1920, H = SQUARE ? 1440 : 1080, FPS = 60, D = track ? track.duration + 1.5 : 12
 const N = Math.round(D * FPS)
-const blurWindows = [[1.45,2.42],[3.7,5.02],[6.3,7.7],[10.45,11.65]]
+const blurWindows = track ? [] : [[1.45,2.42],[3.7,5.02],[6.3,7.7],[10.45,11.65]]
 let t = 0, g, pin, greenPin, frame
 const main=createCanvas(W,H),ctx=main.getContext('2d'),plate=createCanvas(W,H),bg=plate.getContext('2d');
 const blk='#111211',gr='#10b981',grass='#007e56',milk='#f5f5f0',ash='#7c807c',cloud='#e6e7e3',type='"Hiragino Sans GB","Heiti SC"',sans='"Helvetica Neue","Hiragino Sans GB"',mono='Menlo';
@@ -89,8 +98,10 @@ async function prepare(seconds) {
   // Load optional footage here once per output frame.
 }
 function scene() {
-  const open = q(1.45, 2.42), reveal = q(3.7, 5.02)
-  const travel = q(6.3, 7.7), close = q(10.45, 11.65)
+  const open = track ? q(cues.open, min(cues.reveal,cues.open+0.97)) : q(1.45,2.42)
+  const reveal = track ? q(cues.reveal, min(cues.travel,cues.reveal+1.32)) : q(3.7,5.02)
+  const travel = track ? q(cues.travel, min(cues.result,cues.travel+1.4)) : q(6.3,7.7)
+  const close = track ? q(D-1.4,D-.2) : q(10.45,11.65)
   const visibility = open * (1-close)
   const row = -32 * visibility
   const span = SQUARE ? 313 : 360
@@ -118,11 +129,16 @@ function scene() {
         circle(a, 0, 43, null, accent, 3)
         txt('后一帧', b, 119, 34, accent, 500)
       })
-      const drawArrow = q(7.65,8.5)
+      const drawArrow = track ? q(cues.result,min(track.duration+.08,cues.result+.75)) : q(7.65,8.5)
       op(drawArrow, () => arrow(a+78,0,mix(a+78,b-78,drawArrow),0,accent,7,22))
     }))
   })
   dot(x, y, mix(29, 43, visibility))
+  if (track) {
+    const active = track.captions.find(([a,b]) => t >= a && t < b)
+    if (active) txt(active[2],0,388,42,blk,500,type,'center',-1,1200)
+    return
+  }
   caption('先记住目标的颜色。', 388, 1.97, 4.25)
   caption('在画面里找到这个绿色圆点。', 388, 4.18, 7.05)
   caption('下一帧的圆点在右边，说明目标向右移动了。', 388, 7.02, 10.76)
@@ -147,7 +163,9 @@ async function run(){
  return
  }
  let target=process.env.SAVE||(SQUARE?'explainer-square.mp4':'explainer.mp4')
- const ff=sp.spawn('ffmpeg',['-nostdin','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgba','-s:v',W+'x'+H,'-framerate',String(FPS),'-i','pipe:0','-an','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-crf','15','-threads','5','-profile:v','high','-level','5.1','-preset','veryfast','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-metadata','title='+TITLE,'-movflags','+faststart',target],{stdio:['pipe','inherit','inherit']})
+ const audio = track ? ['-i',path.join(take,'narration.wav'),'-map','0:v','-map','1:a',
+   '-af','atempo='+track.speed+',apad','-shortest','-c:a','aac','-b:a','160k'] : ['-an']
+ const ff=sp.spawn('ffmpeg',['-nostdin','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgba','-s:v',W+'x'+H,'-framerate',String(FPS),'-i','pipe:0',...audio,'-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-crf','15','-threads','5','-profile:v','high','-level','5.1','-preset','veryfast','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-metadata','title='+TITLE,'-movflags','+faststart',target],{stdio:['pipe','inherit','inherit']})
  let accum=createCanvas(W,H),gc=accum.getContext('2d')
  for(let i=0;i<N;i++){
  let u=i/FPS;t=u;await prepare(u)

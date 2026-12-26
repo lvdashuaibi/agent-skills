@@ -6,3 +6,5 @@ node_modules/
 *.key
 skills/motion-explainer/assets/starter/*.mp4
 skills/motion-explainer/assets/starter/*.jpg
+__pycache__/
+skills/motion-explainer/assets/starter/take-*/

@@ -1,0 +1,6 @@
+[
+  {"id":"open", "text":"先记住目标的颜色。", "anchor":"目标"},
+  {"id":"reveal", "text":"在画面里找到这个绿色圆点。", "anchor":"找到"},
+  {"id":"travel", "text":"下一帧，圆点移到了右边。", "anchor":"移到"},
+  {"id":"result", "text":"对照这两个位置，就能判断它向右移动了。", "anchor":"向右"}
+]
