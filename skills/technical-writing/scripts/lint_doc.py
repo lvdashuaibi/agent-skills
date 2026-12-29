@@ -19,6 +19,10 @@ import sys
 import tempfile
 
 HYPE_HEADING_RE = re.compile(r"(为什么|为何|如何|怎么|逐字节开箱|深剖|实战|精算|生产级|杀手锏)")
+TOUR_GUIDE_PROSE_RE = re.compile(
+    r"(接住第\s*\d|先看它离.{0,20}还差在哪|把镜头推近|水到渠成|看到这里自然会有|顺带解开.{0,15}(?:疑问|困惑)|"
+    r"带着这个.{0,20}画面|每一块积木都已经|挖掘到了极致|彼此孤立、静态死板|先抛开高并发)"
+)
 FIG_PATTERNS = (
     ("图", re.compile(r"(?:<i>|\*|^)\s*图\s*(?:\d+-)?(\d+)(?:　|\s+)")),
     ("动图", re.compile(r"(?:<i>|\*|^)\s*动图\s*(?:\d+-)?(\d+)(?:　|\s+)")),
@@ -100,6 +104,9 @@ def lint_markdown(
         plain = re.sub(r"<[^>]+>", "", p)
         if len(plain) > max_para_chars:
             errors.append(f"Paragraph exceeds {max_para_chars} chars ({len(plain)}): {plain[:75]}...")
+        m_tg = TOUR_GUIDE_PROSE_RE.search(plain)
+        if m_tg:
+            errors.append(f"AI tour-guide / stage-direction phrase '{m_tg.group(0)}' in prose: {plain[:75]}...")
         # Detect inline numeric vector/arithmetic soup in prose (e.g. >= 2 float bracket vectors or inline sum eqs)
         float_vecs = re.findall(r"\[[-+0-9.,\s×]{6,}\]", plain)
         if len(float_vecs) >= 3:
