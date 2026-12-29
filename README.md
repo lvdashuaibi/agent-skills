@@ -5,7 +5,7 @@
 | Skill | 用途 | 随附内容 |
 | --- | --- | --- |
 | [motion-explainer](skills/motion-explainer/SKILL.md) | 把源码、技术方案、操作过程或录屏做成讲解动画 | [关键帧推导](skills/motion-explainer/references/visual-reasoning.md)、[配音与同步](skills/motion-explainer/references/narration.md)、[案例分镜](skills/motion-explainer/references/play-agent.md)、[Canvas 制作指南](skills/motion-explainer/references/production.md)、[示例工程](skills/motion-explainer/assets/starter) |
-| [technical-writing](skills/technical-writing/SKILL.md) | 撰写、改写和审阅技术文档、配图说明与口播稿 | [增量描述](skills/technical-writing/references/incremental-explanation.md)、[正反例对照库](skills/technical-writing/references/good-bad-cases.md) |
+| [technical-writing](skills/technical-writing/SKILL.md) | 撰写、改写和审阅技术文档、配图说明与口播稿 | [工作流与演进守则](skills/technical-writing/references/incremental-explanation.md)、[正反例对照库](skills/technical-writing/references/good-bad-cases.md)、[文档校验脚本](skills/technical-writing/scripts/lint_doc.py) |
 
 ## 安装到 Codex
 

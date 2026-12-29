@@ -21,6 +21,29 @@ for name in ('motion-explainer', 'technical-writing'):
                 assert (md.parent / link.split('#')[0]).exists(), (md, link)
 print('Skill metadata and links OK', flush=True)
 
+tw_lint = ['python3', str(root / 'technical-writing/scripts/lint_doc.py'), '--run-python']
+with tempfile.TemporaryDirectory() as tw_tmp:
+    good_md = Path(tw_tmp) / 'good.md'
+    good_md.write_text(
+        "## 1. 系统总览与问题阶梯\n\n"
+        "输入请求先经分词器转为整数序列，再经多层网络计算输出分布。\n\n"
+        "<i>图 1-1　单条请求的正向流转示意。</i>\n\n"
+        "<toggle>\n<b>点击展开验证脚本</b>\n\n```python\nassert 1 + 1 == 2\n```\n</toggle>\n",
+        encoding='utf-8',
+    )
+    subprocess.run(tw_lint + [str(good_md)], check=True)
+    for bad_case in [
+        "## 1. 为什么需要缓存\n\n正文段落。\n",
+        "## 1. 缓存机制\n\n这真是终极杀手锏！\n",
+        "## 1. 缓存机制\n\n<b>`Prefill` 阶段</b>在首轮完成。\n",
+        "## 1. 缓存机制\n\n<i>图 1-1　首图。</i>\n\n<i>图 1-3　跳号图。</i>\n",
+        "## 1. 缓存机制\n\n```python\nassert 1 == 2\n```\n",
+    ]:
+        bad_md = Path(tw_tmp) / 'bad.md'
+        bad_md.write_text(bad_case, encoding='utf-8')
+        assert subprocess.run(tw_lint + [str(bad_md)], capture_output=True).returncode != 0
+print('technical-writing lint_doc checks OK', flush=True)
+
 base = root / 'motion-explainer'
 project = base / 'assets/starter'
 script = project / 'narration.json'
