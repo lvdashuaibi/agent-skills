@@ -34,7 +34,12 @@ def strip_inline_code(text: str) -> str:
     return re.sub(r"`[^`\n]+`|<code>.*?</code>", "", text)
 
 
-def lint_markdown(text: str, max_para_chars: int = 240, run_python: bool = False) -> list[str]:
+def lint_markdown(
+    text: str,
+    max_para_chars: int = 240,
+    max_prose_streak: int = 5,
+    run_python: bool = False,
+) -> list[str]:
     errors: list[str] = []
 
     # 1. Escaped or malformed Notion bold tags
@@ -95,6 +100,27 @@ def lint_markdown(text: str, max_para_chars: int = 240, run_python: bool = False
         plain = re.sub(r"<[^>]+>", "", p)
         if len(plain) > max_para_chars:
             errors.append(f"Paragraph exceeds {max_para_chars} chars ({len(plain)}): {plain[:75]}...")
+        # Detect inline numeric vector/arithmetic soup in prose (e.g. >= 2 float bracket vectors or inline sum eqs)
+        float_vecs = re.findall(r"\[[-+0-9.,\s×]{6,}\]", plain)
+        if len(float_vecs) >= 3:
+            errors.append(f"Inline numeric vector soup ({len(float_vecs)} vectors in prose; move numbers to diagram): {plain[:75]}...")
+
+    # 4b. Consecutive prose blocks without any visual / table / equation break
+    if max_prose_streak > 0:
+        streak = 0
+        for blk in main_part.split("\n\n"):
+            b = blk.strip()
+            if not b or b.startswith(("<i>图", "<i>动图", "<i>动画")):
+                continue
+            if b.startswith(("#", "---", "<image", "<embed", "<callout", "<page", "|", "$$")):
+                streak = 0
+            else:
+                streak += 1
+                if streak > max_prose_streak:
+                    plain_b = re.sub(r"<[^>]+>", "", b)
+                    errors.append(
+                        f"Exceeds {max_prose_streak} consecutive text blocks without a visual ({streak}): {plain_b[:65]}..."
+                    )
 
     # 5. Contiguous caption numbering
     for label, pat in FIG_PATTERNS:
@@ -132,11 +158,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Lint technical-writing Markdown documents.")
     parser.add_argument("path", type=Path, help="Markdown file to check")
     parser.add_argument("--max-para-chars", type=int, default=240, help="Max plain-text chars per prose paragraph")
+    parser.add_argument("--max-prose-streak", type=int, default=5, help="Max consecutive prose blocks before a visual/table (0 disables)")
     parser.add_argument("--run-python", action="store_true", help="Execute embedded Python code blocks")
     args = parser.parse_args()
 
     content = args.path.read_text(encoding="utf-8")
-    errs = lint_markdown(content, max_para_chars=args.max_para_chars, run_python=args.run_python)
+    errs = lint_markdown(
+        content,
+        max_para_chars=args.max_para_chars,
+        max_prose_streak=args.max_prose_streak,
+        run_python=args.run_python,
+    )
     if errs:
         for e in errs:
             print(f"[FAIL] {e}", file=sys.stderr)
