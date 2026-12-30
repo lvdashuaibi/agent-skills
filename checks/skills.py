@@ -1,4 +1,4 @@
-"""Offline checks for two installable skills. No API key or real speech needed."""
+"""Offline checks for installable skills. No API key or real speech needed."""
 import json
 from pathlib import Path
 import re
@@ -8,7 +8,7 @@ import wave
 import yaml
 
 root = Path(__file__).resolve().parents[1] / 'skills'
-for name in ('motion-explainer', 'technical-writing'):
+for name in ('motion-explainer', 'technical-writing', 'coding-standards'):
     skill = root / name
     header = (skill / 'SKILL.md').read_text().split('---', 2)[1]
     meta = yaml.safe_load(header)
