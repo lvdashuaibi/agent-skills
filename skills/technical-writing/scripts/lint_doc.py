@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """
-Deterministic linter for technical-writing Markdown / Notion-flavored Markdown documents.
+Deterministic linter & Zero-Box Visual Gate for technical-writing documents.
+
 Checks:
 1) Zero exclamation marks (! / ！) outside code spans/fences (allowing !=).
 2) Zero rhetorical question marks (? / ？) in main prose outside tables, URLs/tags, and <toggle>/<details> blocks.
 3) Heading landmark hygiene (no question marks, '为什么/如何', or hype words in ## / ### headings).
-4) Breathing paragraph length limit (plain text <= max_para_chars for regular prose paragraphs).
+4) Breathing paragraph length limit (plain text <= max_para_chars) & zero AI tour-guide transitions.
 5) Inline bold/code compatibility (no backticks nested inside <b>...</b>, no escaped &lt;b&gt; tags).
 6) Contiguous figure / gif / animation caption numbering (图 X-1..N, 动图 X-1..M, 动画 X-1..K).
 7) Optional execution of embedded ```python / ```py verification blocks (--run-python).
+8) Visual Generator Source Gate (--script-dir): blocks legacy rRect / viz_lib / raw card-box drawing calls.
+9) Computer-Vision PNG & GIF Zero-Box Gate (--visual-dir): checks >= 45% open whitespace and detects
+   closed axis-aligned rectangular text-card boxes (w >= 180px, h >= 84px at @2x) in PNGs and GIF frames.
 """
 from __future__ import annotations
 import argparse
@@ -29,6 +33,14 @@ FIG_PATTERNS = (
     ("动画", re.compile(r"(?:<i>|\*|^)\s*动画\s*(?:\d+-)?(\d+)(?:　|\s+)")),
 )
 
+FORBIDDEN_SCRIPT_PATTERNS = (
+    (re.compile(r"\brRect\s*\("), "Forbidden box-card helper rRect() call; use viz_geo.cjs primitives"),
+    (re.compile(r"function\s+rRect\b|const\s+rRect\s*="), "Forbidden custom rRect definition"),
+    (re.compile(r"viz_lib\d*\.cjs"), "Forbidden legacy viz_lib import; must require scripts/viz_geo.cjs"),
+    (re.compile(r"\bctx\.roundRect\s*\("), "Forbidden raw ctx.roundRect() outside viz_geo.cjs"),
+    (re.compile(r"\bctx\.strokeRect\s*\("), "Forbidden raw ctx.strokeRect() outside viz_geo.cjs"),
+)
+
 
 def strip_fenced_code(text: str) -> str:
     return re.sub(r"(`{3,})[^\n]*\n.*?\1", "", text, flags=re.S)
@@ -46,7 +58,6 @@ def lint_markdown(
 ) -> list[str]:
     errors: list[str] = []
 
-    # 1. Escaped or malformed Notion bold tags
     if re.search(r"&lt;/?(?:b|i|code)&gt;", text):
         errors.append("Found HTML-escaped inline tags (&lt;b&gt; / &lt;i&gt; / &lt;code&gt;).")
     for m in re.finditer(r"<b>([^<\n]*)</b>", text):
@@ -56,14 +67,12 @@ def lint_markdown(
     no_fence = strip_fenced_code(text)
     no_code = strip_inline_code(no_fence)
 
-    # 2. Exclamation marks outside code (ignore != and markdown image syntax ![alt](url))
     no_img_bang = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", no_code)
     for idx, raw_ln in enumerate(no_img_bang.splitlines(), 1):
         cleaned = raw_ln.replace("!=", "")
         if "!" in cleaned or "！" in cleaned:
             errors.append(f"Line {idx}: exclamation mark forbidden: {raw_ln.strip()[:80]}")
 
-    # 3. Headings hygiene (## / ###)
     for idx, ln in enumerate(no_fence.splitlines(), 1):
         hm = re.match(r"^(#{2,4})\s+(.+)$", ln.strip())
         if not hm:
@@ -74,13 +83,11 @@ def lint_markdown(
         if HYPE_HEADING_RE.search(title):
             errors.append(f"Line {idx}: forbidden clause/hype word in heading: {title}")
 
-    # 4. Main prose question marks & breathing paragraph length (before self-test toggles)
     main_part = re.split(r"<toggle\b|<details\b", no_fence, maxsplit=1)[0]
     for ln in strip_inline_code(main_part).splitlines():
         s = ln.strip()
         if not s or s.startswith(("|", "<image", "<embed", "<page", "<mention")):
             continue
-        # Strip XML/HTML tags and markdown links with query strings before checking '?'
         s_clean = re.sub(r"<[^>]+>|\[[^\]]*\]\([^)]*\)", "", s)
         if "?" in s_clean or "？" in s_clean:
             errors.append(f"Question mark in main prose: {s_clean[:80]}")
@@ -96,7 +103,6 @@ def lint_markdown(
             continue
         if in_math:
             continue
-        # Skip structural blocks, lists, headings, tables, tags
         if p.startswith(("#", "---", "|", "-", "*", "<", "1.", "2.", "3.", "4.", "5.")):
             continue
         if "\n" in p and any(line.strip().startswith(("-", "*", "|", "1.", "<")) for line in p.splitlines()):
@@ -107,12 +113,10 @@ def lint_markdown(
         m_tg = TOUR_GUIDE_PROSE_RE.search(plain)
         if m_tg:
             errors.append(f"AI tour-guide / stage-direction phrase '{m_tg.group(0)}' in prose: {plain[:75]}...")
-        # Detect inline numeric vector/arithmetic soup in prose (e.g. >= 2 float bracket vectors or inline sum eqs)
         float_vecs = re.findall(r"\[[-+0-9.,\s×]{6,}\]", plain)
         if len(float_vecs) >= 3:
             errors.append(f"Inline numeric vector soup ({len(float_vecs)} vectors in prose; move numbers to diagram): {plain[:75]}...")
 
-    # 4b. Consecutive prose blocks without any visual / table / equation break
     if max_prose_streak > 0:
         streak = 0
         for blk in main_part.split("\n\n"):
@@ -129,7 +133,6 @@ def lint_markdown(
                         f"Exceeds {max_prose_streak} consecutive text blocks without a visual ({streak}): {plain_b[:65]}..."
                     )
 
-    # 5. Contiguous caption numbering
     for label, pat in FIG_PATTERNS:
         nums = [int(m.group(1)) for m in pat.finditer(no_fence)]
         if nums:
@@ -137,7 +140,6 @@ def lint_markdown(
             if nums != expected:
                 errors.append(f"{label} numbering not contiguous: got {nums}, expected {expected}")
 
-    # 6. Optional execution of embedded Python blocks
     if run_python:
         blocks = re.findall(r"`{3,}py(?:thon)?\n(.*?)`{3,}", text, flags=re.S)
         for b_idx, code in enumerate(blocks, 1):
@@ -161,12 +163,228 @@ def lint_markdown(
     return errors
 
 
+def lint_visual_scripts(script_dir: Path) -> list[str]:
+    """Static source gate blocking custom rRect / box-card calls in visual generator scripts."""
+    errors: list[str] = []
+    if not script_dir.exists():
+        return [f"Script directory does not exist: {script_dir}"]
+
+    scripts = sorted(
+        p for p in script_dir.iterdir()
+        if p.is_file() and p.suffix in {".cjs", ".js", ".mjs", ".svg"} and p.name != "viz_geo.cjs"
+    )
+    for sp in scripts:
+        src = sp.read_text(encoding="utf-8", errors="replace")
+        if sp.suffix == ".svg":
+            for m in re.finditer(r"<rect\b([^>]+)>", src):
+                attrs = m.group(1)
+                wm = re.search(r'\bwidth="(\d+(?:\.\d+)?)"', attrs)
+                hm = re.search(r'\bheight="(\d+(?:\.\d+)?)"', attrs)
+                if wm and hm:
+                    w, h = float(wm.group(1)), float(hm.group(1))
+                    if 100 < w < 850 and 38 < h < 420:
+                        errors.append(f"[ZERO-BOX-SCRIPT] {sp.name}: large SVG <rect width={w} height={h}> card forbidden")
+            continue
+
+        for idx, ln in enumerate(src.splitlines(), 1):
+            stripped = ln.strip()
+            if stripped.startswith("//"):
+                continue
+            for pat, msg in FORBIDDEN_SCRIPT_PATTERNS:
+                if pat.search(stripped):
+                    errors.append(f"[ZERO-BOX-SCRIPT] {sp.name}:{idx}: {msg}: {stripped[:75]}")
+    return errors
+
+
+def _cluster_positions(indices) -> list[int]:
+    """Collapse contiguous index runs into boundary positions (never sampling every 6px inside solid fills)."""
+    if len(indices) == 0:
+        return []
+    out: list[int] = []
+    run_start = int(indices[0])
+    prev = run_start
+    for raw in indices[1:]:
+        v = int(raw)
+        if v - prev <= 4:
+            prev = v
+        else:
+            if prev - run_start <= 10:
+                out.append((run_start + prev) // 2)
+            else:
+                out.append(run_start + 1)
+                out.append(prev - 1)
+            run_start = prev = v
+    if prev - run_start <= 10:
+        out.append((run_start + prev) // 2)
+    else:
+        out.append(run_start + 1)
+        out.append(prev - 1)
+    return out
+
+
+def _detect_box_cards_in_rgb(arr, min_w: int = 230, min_h: int = 96) -> tuple[float, list[tuple[int, int, int, int]]]:
+    """
+    Fast computer-vision detector on @2x RGB image array:
+    1) Computes open light-background whitespace ratio (R>=240, G>=242, B>=245).
+    2) Detects closed axis-aligned 2D rectangular card borders (width >= min_w, height >= min_h,
+       excluding full-canvas outer border >= 86% canvas width and 3D cylinder drums with elliptical top rims)
+       where all 4 sides share a coherent stroke color, connect near corners, and enclose a uniform interior with text.
+    """
+    import numpy as np
+
+    H, W, _ = arr.shape
+    bg_mask = (arr[:, :, 0] >= 240) & (arr[:, :, 1] >= 242) & (arr[:, :, 2] >= 245)
+    whitespace_ratio = float(bg_mask.mean())
+
+    if W <= min_w or H <= min_h:
+        return whitespace_ratio, []
+
+    max_c = arr.max(axis=2).astype(np.int16)
+    min_c = arr.min(axis=2).astype(np.int16)
+    sat = max_c - min_c
+    lum = arr.mean(axis=2)
+    stroke_mask = (lum < 212) | (sat > 38)
+
+    win_h = 150
+    win_v = 64
+    cs_h = np.cumsum(np.pad(stroke_mask.astype(np.int32), ((0, 0), (1, 0))), axis=1)
+    h_runs = (cs_h[:, win_h:] - cs_h[:, :-win_h]) >= int(win_h * 0.88)
+
+    cs_v = np.cumsum(np.pad(stroke_mask.astype(np.int32), ((1, 0), (0, 0))), axis=0)
+    v_runs = (cs_v[win_v:, :] - cs_v[:-win_v, :]) >= int(win_v * 0.86)
+
+    y_groups = _cluster_positions(np.where(h_runs.any(axis=1))[0])
+    x_groups = _cluster_positions(np.where(v_runs.any(axis=0))[0])
+
+    boxes: list[tuple[int, int, int, int]] = []
+    for i, y1 in enumerate(y_groups):
+        for y2 in y_groups[i + 1:]:
+            bh = y2 - y1
+            if bh < min_h or bh > int(H * 0.86):
+                continue
+            for j, x1 in enumerate(x_groups):
+                for x2 in x_groups[j + 1:]:
+                    bw = x2 - x1
+                    if bw < min_w or bw > int(W * 0.86):
+                        continue
+                    pad_x = min(24, bw // 6)
+                    pad_y = min(22, bh // 5)
+                    ty0, ty1 = max(0, y1 - 3), min(H, y1 + 4)
+                    by0, by1 = max(0, y2 - 3), min(H, y2 + 4)
+                    lx0, lx1 = max(0, x1 - 3), min(W, x1 + 4)
+                    rx0, rx1 = max(0, x2 - 3), min(W, x2 + 4)
+
+                    top_band = stroke_mask[ty0:ty1, x1 + pad_x:x2 - pad_x]
+                    bot_band = stroke_mask[by0:by1, x1 + pad_x:x2 - pad_x]
+                    left_band = stroke_mask[y1 + pad_y:y2 - pad_y, lx0:lx1]
+                    right_band = stroke_mask[y1 + pad_y:y2 - pad_y, rx0:rx1]
+                    if top_band.size == 0 or bot_band.size == 0 or left_band.size == 0 or right_band.size == 0:
+                        continue
+                    if min(
+                        float(top_band.any(axis=0).mean()),
+                        float(bot_band.any(axis=0).mean()),
+                        float(left_band.any(axis=1).mean()),
+                        float(right_band.any(axis=1).mean()),
+                    ) < 0.84:
+                        continue
+
+                    # 4-side border stroke color coherence: all 4 borders of a real card share one stroke style
+                    top_px = arr[ty0:ty1, x1 + pad_x:x2 - pad_x][top_band]
+                    bot_px = arr[by0:by1, x1 + pad_x:x2 - pad_x][bot_band]
+                    left_px = arr[y1 + pad_y:y2 - pad_y, lx0:lx1][left_band]
+                    right_px = arr[y1 + pad_y:y2 - pad_y, rx0:rx1][right_band]
+                    side_cols = np.vstack([
+                        np.median(top_px, axis=0),
+                        np.median(bot_px, axis=0),
+                        np.median(left_px, axis=0),
+                        np.median(right_px, axis=0),
+                    ])
+                    if float((side_cols.max(axis=0) - side_cols.min(axis=0)).max()) > 45.0:
+                        continue
+
+                    # Corner connectedness: rounded corners (r <= 14 @1x = 28 @2x) still connect near all 4 corners
+                    border_col = side_cols.mean(axis=0)
+                    corners_ok = 0
+                    for cx0, cy0 in ((x1, y1), (x2 - 26, y1), (x1, y2 - 26), (x2 - 26, y2 - 26)):
+                        patch = arr[max(0, cy0 - 2):min(H, cy0 + 28), max(0, cx0 - 2):min(W, cx0 + 28)]
+                        if patch.size > 0 and bool((np.abs(patch.astype(np.float32) - border_col).max(axis=2) < 48).any()):
+                            corners_ok += 1
+                    if corners_ok < 4:
+                        continue
+
+                    # Exclude 3D cylinder drums: a cylinder has a second elliptical rim curve 12..36px below y1
+                    rim_zone = stroke_mask[min(H, y1 + 12):min(H, y1 + 36), x1 + pad_x:x2 - pad_x]
+                    if rim_zone.size > 0 and float(rim_zone.any(axis=0).mean()) >= 0.72:
+                        continue
+
+                    inner = arr[y1 + 12:y2 - 12:2, x1 + 14:x2 - 14:2]
+                    if inner.size == 0:
+                        continue
+                    med = np.median(inner.reshape(-1, 3), axis=0)
+                    dist = np.abs(inner.astype(np.float32) - med).max(axis=2)
+                    uniform_bg = float((dist < 16).mean())
+                    inner_ink = float((dist >= 35).mean())
+                    if uniform_bg >= 0.68 and 0.010 <= inner_ink <= 0.32:
+                        if not any(abs(bx - x1) < 24 and abs(by - y1) < 24 and abs(bw2 - bw) < 36 for bx, by, bw2, _ in boxes):
+                            boxes.append((x1, y1, bw, bh))
+    return whitespace_ratio, boxes
+
+
+def lint_visual_images(visual_dir: Path, min_whitespace: float = 0.45, max_boxes_per_image: int = 0) -> list[str]:
+    """Pixel-level computer-vision audit of rendered PNGs and animated GIFs."""
+    from PIL import Image
+    import numpy as np
+
+    errors: list[str] = []
+    if not visual_dir.exists():
+        return [f"Visual directory does not exist: {visual_dir}"]
+
+    files = sorted(
+        p for p in visual_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in {".png", ".gif"} and not p.name.startswith("_")
+    )
+    if not files:
+        return [f"No visual .png/.gif files found in {visual_dir}"]
+
+    for fp in files:
+        with Image.open(fp) as im:
+            frames_to_check = [0]
+            if fp.suffix.lower() == ".gif" and getattr(im, "n_frames", 1) > 1:
+                nf = im.n_frames
+                frames_to_check = sorted({0, nf // 3, (2 * nf) // 3, nf - 1})
+
+            for f_idx in frames_to_check:
+                if f_idx > 0:
+                    im.seek(f_idx)
+                rgb = np.asarray(im.convert("RGB"))
+                scale = 2 if rgb.shape[1] >= 1400 else 1
+                ws_ratio, boxes = _detect_box_cards_in_rgb(
+                    rgb,
+                    min_w=115 * scale,
+                    min_h=48 * scale,
+                )
+                tag = f"{fp.name}" if len(frames_to_check) == 1 else f"{fp.name}[frame {f_idx}]"
+                if ws_ratio < min_whitespace:
+                    errors.append(
+                        f"[ZERO-BOX-PIXEL] {tag}: cluttered visual (open whitespace {ws_ratio:.1%} < {min_whitespace:.0%})"
+                    )
+                if len(boxes) > max_boxes_per_image:
+                    dims = ", ".join(f"{w // scale}x{h // scale}@({x // scale},{y // scale})" for x, y, w, h in boxes[:4])
+                    errors.append(
+                        f"[ZERO-BOX-PIXEL] {tag}: detected {len(boxes)} rectangular text-card box(es) [{dims}]"
+                    )
+    return errors
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Lint technical-writing Markdown documents.")
+    parser = argparse.ArgumentParser(description="Lint technical-writing Markdown and Zero-Box Visuals.")
     parser.add_argument("path", type=Path, help="Markdown file to check")
     parser.add_argument("--max-para-chars", type=int, default=240, help="Max plain-text chars per prose paragraph")
     parser.add_argument("--max-prose-streak", type=int, default=5, help="Max consecutive prose blocks before a visual/table (0 disables)")
     parser.add_argument("--run-python", action="store_true", help="Execute embedded Python code blocks")
+    parser.add_argument("--visual-dir", type=Path, default=None, help="Directory of rendered PNG/GIF visuals to audit for box cards & whitespace")
+    parser.add_argument("--script-dir", type=Path, default=None, help="Directory of visual generator scripts to audit against raw box helpers")
+    parser.add_argument("--min-whitespace", type=float, default=0.45, help="Minimum light-background whitespace ratio for visuals")
     args = parser.parse_args()
 
     content = args.path.read_text(encoding="utf-8")
@@ -176,11 +394,16 @@ def main() -> int:
         max_prose_streak=args.max_prose_streak,
         run_python=args.run_python,
     )
+    if args.script_dir is not None:
+        errs.extend(lint_visual_scripts(args.script_dir))
+    if args.visual_dir is not None:
+        errs.extend(lint_visual_images(args.visual_dir, min_whitespace=args.min_whitespace))
+
     if errs:
         for e in errs:
             print(f"[FAIL] {e}", file=sys.stderr)
         return 1
-    print(f"[PASS] {args.path.name}: all technical-writing checks passed.")
+    print(f"[PASS] {args.path.name}: all technical-writing prose & zero-box visual gates passed.")
     return 0
 
 
