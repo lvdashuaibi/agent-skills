@@ -54,3 +54,4 @@ description: 把源码、技术方案、产品操作或录屏转化为讲解动�
 - 沿用 Play Agent 的讲述方式或修改原片时，读 [案例分镜与取舍](references/play-agent.md)。其中的配色、时长和技术参数仅属于该案例。
 - 选用 Node.js 与 Canvas 绘制二维动画时，可读 [Canvas 制作与导出](references/production.md)，按需复制 [示例工程](assets/starter/) 到工作区。其他路线直接使用适合的工具和工程。
 - 新方法可以直接用于当前任务。以后沉淀独立案例时，写明适用内容、所需素材、制作步骤和交付限制，按需链接到这里。无需为它改造现有模板。
+- 成片或长系列交付需要防退化盲审时，配合 `quality-gate` 使用 [动画独立盲审量表](references/critic-rubric.md) 执行生成与评审分离核验。

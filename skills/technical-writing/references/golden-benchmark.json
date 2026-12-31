@@ -1,0 +1,23 @@
+{
+  "benchmark_name": "Agent Engineering Chapter 10 Golden Baseline",
+  "reference_metrics": {
+    "ch10_total_chars": 96183,
+    "ch01_total_chars": 52344,
+    "ch02_total_chars": 47008
+  },
+  "chapter_hard_floors": {
+    "min_total_chars": 42000,
+    "min_main_prose_chars_outside_toggles_and_fences": 24000,
+    "min_inline_payload_or_code_blocks_outside_toggles": 4,
+    "min_visual_count": 26,
+    "min_animated_gifs": 3,
+    "min_gif_frames": 40,
+    "min_gif_active_transition_ratio": 0.35,
+    "min_geometric_primitive_families": 6,
+    "max_slot_tape_cell_width_px": 136,
+    "max_single_slot_tape_width_px": 112,
+    "min_whitespace_ratio": 0.45,
+    "max_prose_paragraph_chars": 240,
+    "max_consecutive_prose_blocks_without_visual": 5
+  }
+}

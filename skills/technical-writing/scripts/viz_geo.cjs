@@ -3,8 +3,11 @@
 // 1) No generic rRect / box / card helper exists in this module.
 // 2) Raw ctx.roundRect / ctx.rect / ctx.strokeRect / ctx.fillRect are proxied to THROW if called
 //    outside internal primitives to draw card-sized rectangles (w > 84 && h > 36 at @1x).
-// 3) slotTape height <= 28px, barSeg height <= 24px, labels <= 16 chars, titles <= 18 chars,
-//    zero exclamation marks (!/！), and zero technical crosstalk metaphors.
+// 3) slotTape single-cell width <= 136px (<= 112px if 1-cell) and height <= 28px — strictly sealing
+//    the "wide flat capsule as disguised text box" loophole.
+// 4) Rich Chapter-10 isomorphic primitives built in: heatmapGrid, lowerTriMatrix, vectorField2D,
+//    polarDial, spacetimeLadder, sankeyRibbon, verticalPillar, unitDieGrid, pipeCutaway, ringArc.
+// 5) Labels <= 16 chars, titles <= 18 chars, zero exclamation marks (!/！), zero crosstalk metaphors.
 
 const fs = require('fs');
 const path = require('path');
@@ -79,12 +82,11 @@ function withInternalRect(fn) {
 function guardRectSize(opName, w, h, W, H) {
   if (_internalRectDepth > 0) return;
   const aw = Math.abs(w), ah = Math.abs(h);
-  // Allow full-canvas clear only; block card-sized user rectangles
   if (aw >= W - 16 && ah >= H - 16) return;
   if (aw > 84 && ah > 36) {
     throw new Error(
       `[ZERO-BOX-GATE] Forbidden ${opName}(${Math.round(aw)}x${Math.round(ah)}) card box. ` +
-      `Use geometric primitives (spacetime rays, slotTape<=28px, barSeg<=24px, Sankey ribbons, coordinate curves, pipes, rings, or circleNode).`
+      `Use geometric primitives (heatmapGrid, lowerTriMatrix, vectorField2D, polarDial, spacetimeLadder, sankeyRibbon, xyAxes, verticalPillar).`
     );
   }
 }
@@ -105,7 +107,6 @@ function makeCanvas(W, H, withGrid = true) {
   const ctx = c.getContext('2d');
   ctx.scale(SCALE, SCALE);
 
-  // Install runtime capability guard on rectangle methods
   for (const m of ['roundRect', 'rect', 'fillRect', 'strokeRect']) {
     if (typeof ctx[m] === 'function') {
       const orig = ctx[m].bind(ctx);
@@ -330,10 +331,18 @@ function hatchSpan(ctx, x, y, w, h, fill = C.orangeSoft, hatchCol = 'rgba(194,65
 
 function slotTape(ctx, x, y, slots, h = 24, gap = 2) {
   if (h > 28) throw new Error('[ZERO-BOX-GATE] slotTape height must be <= 28px to prevent box cards');
+  if (!Array.isArray(slots) || slots.length === 0) return [];
+  const maxAllowedW = slots.length === 1 ? 112 : 136;
   let curX = x;
   const centers = [];
   for (const s of slots) {
     const w = s.w || 46;
+    if (w > maxAllowedW) {
+      throw new Error(
+        `[ZERO-BOX-GATE] Disguised wide pill-box in slotTape (w=${w}px > ${maxAllowedW}px limit for ${slots.length}-slot tape). ` +
+        `slotTape is ONLY for multi-slot memory/token tapes. Use genuine geometric primitives instead.`
+      );
+    }
     withInternalRect(() => {
       ctx.save();
       if (s.hatch) {
@@ -353,7 +362,7 @@ function slotTape(ctx, x, y, slots, h = 24, gap = 2) {
       ctx.restore();
     });
     if (s.text) {
-      lbl(ctx, s.text, curX + w / 2, y + h / 2, s.sz || 8.8, s.col || C.ink, '700', 'center', s.mono !== false);
+      lbl(ctx, s.text, curX + w / 2, y + h / 2, s.sz || 8.6, s.col || C.ink, '700', 'center', s.mono !== false);
     }
     if (s.top) {
       lbl(ctx, s.top, curX + w / 2, y - 9, 8.2, s.topCol || C.muted, '600', 'center', false);
@@ -411,7 +420,6 @@ function sankeyRibbon(ctx, x1, y1Center, h1, x2, y2Center, h2, fill, stroke = nu
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
-  // Stroke ONLY upper and lower fluid streamlines (never vertical box end-caps)
   if (stroke) {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 1.3;
@@ -610,6 +618,153 @@ function curlyBracketH(ctx, x1, x2, y, dir = -1, col = C.slate, label = null) {
   }
 }
 
+// Chapter-10 Isomorphic Primitive 1: Shaded Heatmap / Matrix Table (cellW <= 68, cellH <= 26)
+function heatmapGrid(ctx, x, y, rows, cols, cellW, cellH, cellFn, rowLabels = [], colLabels = [], gap = 3) {
+  if (cellW > 68 || cellH > 26) {
+    throw new Error(`[ZERO-BOX-GATE] heatmapGrid cell (${cellW}x${cellH}) must be <= 68x26px`);
+  }
+  for (let c = 0; c < colLabels.length; c++) {
+    if (colLabels[c]) {
+      lbl(ctx, colLabels[c], x + c * (cellW + gap) + cellW / 2, y - 11, 8.2, C.muted, '600', 'center');
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    if (rowLabels[r]) {
+      lbl(ctx, rowLabels[r], x - 8, y + r * (cellH + gap) + cellH / 2, 8.5, C.slate, '700', 'right');
+    }
+    for (let c = 0; c < cols; c++) {
+      const st = cellFn(r, c) || {};
+      const cx = x + c * (cellW + gap);
+      const cy = y + r * (cellH + gap);
+      withInternalRect(() => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(cx, cy, cellW, cellH, 3.5);
+        ctx.fillStyle = st.fill || C.subtle;
+        ctx.fill();
+        if (st.stroke) {
+          ctx.strokeStyle = st.stroke;
+          ctx.lineWidth = st.lw || 1.1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+      if (st.text !== undefined && st.text !== null && st.text !== '') {
+        lbl(ctx, String(st.text), cx + cellW / 2, cy + cellH / 2, 8.5, st.col || C.ink, '700', 'center', st.mono !== false);
+      }
+    }
+  }
+}
+
+// Chapter-10 Isomorphic Primitive 2: Lower-Triangular Causal / DAG Dependency Matrix with Hatched Upper Mask
+function lowerTriMatrix(ctx, x, y, n, cellSz, labels = [], weightFn = null, gap = 3) {
+  if (cellSz > 34) throw new Error('[ZERO-BOX-GATE] lowerTriMatrix cellSz must be <= 34px');
+  for (let i = 0; i < n; i++) {
+    if (labels[i]) {
+      lbl(ctx, labels[i], x + i * (cellSz + gap) + cellSz / 2, y - 10, 8.2, C.muted, '600', 'center');
+      lbl(ctx, labels[i], x - 7, y + i * (cellSz + gap) + cellSz / 2, 8.2, C.slate, '600', 'right');
+    }
+    for (let j = 0; j < n; j++) {
+      const cx = x + j * (cellSz + gap);
+      const cy = y + i * (cellSz + gap);
+      if (j > i) {
+        hatchSpan(ctx, cx, cy, cellSz, cellSz, C.orangeSoft, 'rgba(194,65,12,0.28)', C.orange, null);
+      } else {
+        const w = weightFn ? Math.max(0, Math.min(1, weightFn(i, j))) : (i === j ? 0.85 : 0.4);
+        const alpha = (0.12 + 0.78 * w).toFixed(2);
+        withInternalRect(() => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(cx, cy, cellSz, cellSz, 3);
+          ctx.fillStyle = `rgba(29,78,216,${alpha})`;
+          ctx.fill();
+          ctx.strokeStyle = C.blue;
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+    }
+  }
+}
+
+// Chapter-10 Isomorphic Primitive 3: 2D Orthogonal Vector Field with Optional Pull/Rotation Arc
+function vectorField2D(ctx, ox, oy, w, h, xTitle, yTitle, vectors, pullArc = null) {
+  xyAxes(ctx, ox, oy, w, h, xTitle, yTitle);
+  for (const v of vectors) {
+    const tx = ox + v.dx;
+    const ty = oy - v.dy;
+    ray(ctx, ox, oy, tx, ty, v.col || C.blue, v.lw || 2.1, v.dash || null);
+    if (v.label) {
+      lbl(ctx, v.label, tx + (v.lx || 6), ty + (v.ly || -6), 8.6, v.col || C.blue, '700', v.align || 'left');
+    }
+  }
+  if (pullArc) {
+    const r = pullArc.r || 64;
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = pullArc.col || C.blue;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(ox, oy, r, -pullArc.fromAngle, -pullArc.toAngle, pullArc.toAngle > pullArc.fromAngle);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Chapter-10 Isomorphic Primitive 4: Polar Clock / Phase / Ring-Hash Dial
+function polarDial(ctx, cx, cy, r, hands = [], sector = null, topTitle = null) {
+  circleNode(ctx, cx, cy, r, C.paper, C.border, null, null, C.ink, 1.4);
+  if (sector) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r - 2, sector.a1, sector.a2, false);
+    ctx.closePath();
+    ctx.fillStyle = sector.fill || C.blueAlpha;
+    ctx.fill();
+    ctx.restore();
+  }
+  for (let k = 0; k < 12; k++) {
+    const a = (k * Math.PI) / 6;
+    line(ctx, cx + (r - 5) * Math.cos(a), cy + (r - 5) * Math.sin(a), cx + r * Math.cos(a), cy + r * Math.sin(a), C.border, 1.0);
+  }
+  for (const h of hands) {
+    const tx = cx + (r - 7) * Math.cos(h.angle);
+    const ty = cy + (r - 7) * Math.sin(h.angle);
+    ray(ctx, cx, cy, tx, ty, h.col || C.blue, h.lw || 2.0);
+    if (h.label) {
+      const lx = cx + (r + 16) * Math.cos(h.angle);
+      const ly = cy + (r + 14) * Math.sin(h.angle);
+      lbl(ctx, h.label, lx, ly, 8.4, h.col || C.blue, '700', 'center');
+    }
+  }
+  dot(ctx, cx, cy, 3.2, C.slate);
+  if (topTitle) lbl(ctx, topTitle, cx, cy - r - 14, 8.8, C.ink, '700', 'center');
+}
+
+// Chapter-10/02 Isomorphic Primitive 5: Distributed Spacetime Lamport Message Ladder
+function spacetimeLadder(ctx, x0, x1, lanes, rungs) {
+  const laneY = {};
+  for (const ln of lanes) {
+    laneY[ln.id] = ln.y;
+    lbl(ctx, ln.label, x0 - 10, ln.y, 8.6, ln.col || C.ink, '700', 'right');
+    line(ctx, x0, ln.y, x1, ln.y, C.border, 1.2, [4, 3]);
+  }
+  for (const rg of rungs) {
+    const y1 = laneY[rg.from], y2 = laneY[rg.to];
+    const rx1 = x0 + (x1 - x0) * rg.p1;
+    const rx2 = x0 + (x1 - x0) * rg.p2;
+    if (rg.blocked) {
+      brokenRay(ctx, rx1, y1, rx2, y2, rg.breakT || 0.65, rg.col || C.red, 1.9, rg.label || null);
+    } else {
+      ray(ctx, rx1, y1, rx2, y2, rg.col || C.blue, 1.9, rg.dash || null, rg.label || null, rg.labelOffset || -8);
+    }
+    dot(ctx, rx1, y1, 3.2, rg.col || C.blue);
+    if (!rg.blocked) dot(ctx, rx2, y2, 3.2, rg.col || C.blue);
+  }
+}
+
 function savePng(outDir, list, filename, canvas) {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, filename), canvas.toBuffer('image/png'));
@@ -641,5 +796,6 @@ module.exports = {
   line, dividerV, dividerH, dot, circleNode, arrowHead, ray, brokenRay, bezierArc,
   crossMark, boltMark, hatchSpan, slotTape, barSeg, timeRuler, sankeyRibbon,
   sieveGate, cylinder, xyAxes, polyline, polyArea, verticalPillar, unitDieGrid,
-  pipeCutaway, ringArc, curlyBracketH, savePng, writeContactSheet
+  pipeCutaway, ringArc, curlyBracketH, heatmapGrid, lowerTriMatrix, vectorField2D,
+  polarDial, spacetimeLadder, savePng, writeContactSheet
 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic linter & Zero-Box Visual Gate for technical-writing documents.
+Deterministic linter, Chapter-10 Golden Benchmark Distribution Gate, & Zero-Box CV/GIF Gate.
 
 Checks:
 1) Zero exclamation marks (! / ！) outside code spans/fences (allowing !=).
@@ -10,9 +10,17 @@ Checks:
 5) Inline bold/code compatibility (no backticks nested inside <b>...</b>, no escaped &lt;b&gt; tags).
 6) Contiguous figure / gif / animation caption numbering (图 X-1..N, 动图 X-1..M, 动画 X-1..K).
 7) Optional execution of embedded ```python / ```py verification blocks (--run-python).
-8) Visual Generator Source Gate (--script-dir): blocks legacy rRect / viz_lib / raw card-box drawing calls.
-9) Computer-Vision PNG & GIF Zero-Box Gate (--visual-dir): checks >= 45% open whitespace and detects
-   closed axis-aligned rectangular text-card boxes (w >= 180px, h >= 84px at @2x) in PNGs and GIF frames.
+8) Chapter-10 Golden Benchmark Distribution Gate (--profile chapter):
+   - Total markdown length >= 42,000 chars AND main body prose (outside <toggle> and outside fenced code) >= 24,000 chars.
+   - Main body (outside <toggle>) contains >= 4 concrete fenced payload / minimal code walkthrough blocks.
+   - Visual count >= 26 (including >= 3 smooth continuous GIF animations).
+9) Visual Generator Source Gate (--script-dir):
+   - Blocks legacy rRect / viz_lib / raw card-box calls AND blocks wide slotTape cells (w > 136px).
+   - Under --profile chapter, enforces >= 6 of 8 distinct geometric primitive families across chapter scripts.
+10) Computer-Vision PNG & Animated GIF Gate (--visual-dir):
+   - Checks >= 45% open whitespace and detects closed rectangular text-card boxes (w >= 115@1x, h >= 48@1x).
+   - Audits every animated GIF across ALL frames to block 3-frame static PPT jump-cuts (requires >= 35% of
+     adjacent frame transitions to show continuous motion).
 """
 from __future__ import annotations
 import argparse
@@ -41,6 +49,17 @@ FORBIDDEN_SCRIPT_PATTERNS = (
     (re.compile(r"\bctx\.strokeRect\s*\("), "Forbidden raw ctx.strokeRect() outside viz_geo.cjs"),
 )
 
+PRIMITIVE_FAMILIES: dict[str, re.Pattern[str]] = {
+    "coord_curve": re.compile(r"\b(?:xyAxes|polyline|polyArea|vectorField2D)\s*\("),
+    "matrix_grid": re.compile(r"\b(?:heatmapGrid|lowerTriMatrix|unitDieGrid)\s*\("),
+    "flow_sankey": re.compile(r"\b(?:sankeyRibbon|pipeCutaway)\s*\("),
+    "spacetime_ruler": re.compile(r"\b(?:spacetimeLadder|timeRuler)\s*\("),
+    "radial_polar": re.compile(r"\b(?:polarDial|ringArc)\s*\("),
+    "pillar_dist": re.compile(r"\bverticalPillar\s*\("),
+    "gate_hatch": re.compile(r"\b(?:sieveGate|hatchSpan)\s*\("),
+    "storage_node": re.compile(r"\b(?:cylinder|circleNode)\s*\("),
+}
+
 
 def strip_fenced_code(text: str) -> str:
     return re.sub(r"(`{3,})[^\n]*\n.*?\1", "", text, flags=re.S)
@@ -50,11 +69,16 @@ def strip_inline_code(text: str) -> str:
     return re.sub(r"`[^`\n]+`|<code>.*?</code>", "", text)
 
 
+def strip_toggles(text: str) -> str:
+    return re.sub(r"<toggle\b[^>]*>.*?</toggle>|<details\b[^>]*>.*?</details>", "", text, flags=re.S)
+
+
 def lint_markdown(
     text: str,
     max_para_chars: int = 240,
     max_prose_streak: int = 5,
     run_python: bool = False,
+    profile: str = "snippet",
 ) -> list[str]:
     errors: list[str] = []
 
@@ -83,7 +107,9 @@ def lint_markdown(
         if HYPE_HEADING_RE.search(title):
             errors.append(f"Line {idx}: forbidden clause/hype word in heading: {title}")
 
-    main_part = re.split(r"<toggle\b|<details\b", no_fence, maxsplit=1)[0]
+    main_without_toggles = strip_toggles(text)
+    main_part = strip_fenced_code(main_without_toggles)
+
     for ln in strip_inline_code(main_part).splitlines():
         s = ln.strip()
         if not s or s.startswith(("|", "<image", "<embed", "<page", "<mention")):
@@ -107,7 +133,7 @@ def lint_markdown(
             continue
         if "\n" in p and any(line.strip().startswith(("-", "*", "|", "1.", "<")) for line in p.splitlines()):
             continue
-        plain = re.sub(r"<[^>]+>", "", p)
+        plain = re.sub(r"<[^>]+>", "", re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", p))
         if len(plain) > max_para_chars:
             errors.append(f"Paragraph exceeds {max_para_chars} chars ({len(plain)}): {plain[:75]}...")
         m_tg = TOUR_GUIDE_PROSE_RE.search(plain)
@@ -119,18 +145,18 @@ def lint_markdown(
 
     if max_prose_streak > 0:
         streak = 0
-        for blk in main_part.split("\n\n"):
+        for blk in main_without_toggles.split("\n\n"):
             b = blk.strip()
             if not b or b.startswith(("<i>图", "<i>动图", "<i>动画")):
                 continue
-            if b.startswith(("#", "---", "<image", "<embed", "<callout", "<page", "|", "$$")):
+            if b.startswith(("#", "---", "<image", "<embed", "<callout", "<page", "|", "$$", "```")):
                 streak = 0
             else:
                 streak += 1
                 if streak > max_prose_streak:
                     plain_b = re.sub(r"<[^>]+>", "", b)
                     errors.append(
-                        f"Exceeds {max_prose_streak} consecutive text blocks without a visual ({streak}): {plain_b[:65]}..."
+                        f"Exceeds {max_prose_streak} consecutive text blocks without a visual/payload ({streak}): {plain_b[:65]}..."
                     )
 
     for label, pat in FIG_PATTERNS:
@@ -139,6 +165,34 @@ def lint_markdown(
             expected = list(range(1, len(nums) + 1))
             if nums != expected:
                 errors.append(f"{label} numbering not contiguous: got {nums}, expected {expected}")
+
+    # Chapter-10 Golden Benchmark Distribution Gate
+    if profile == "chapter":
+        total_chars = len(text)
+        plain_main_prose = re.sub(r"<[^>]+>|!\[[^\]]*\]\([^)]*\)", "", main_part)
+        main_prose_chars = len(plain_main_prose.strip())
+        inline_fences = re.findall(r"(`{3,})[^\n]*\n.*?\1", main_without_toggles, flags=re.S)
+        img_tags = re.findall(r'<image\s+source="[^"]+"|!\[[^\]]*\]\([^)]+\)', text)
+
+        if total_chars < 42000:
+            errors.append(
+                f"[CH10-BENCHMARK-DEPTH] Total markdown length {total_chars} chars < 42,000 minimum "
+                "(Chapter 10 = 96K, Chapter 01 = 52K). Summary-style compression is forbidden; build full zero-prerequisite derivations."
+            )
+        if main_prose_chars < 24000:
+            errors.append(
+                f"[CH10-BENCHMARK-DEPTH] Main body prose (outside <toggle> & code fences) is {main_prose_chars} chars < 24,000 minimum. "
+                "Do not pad <toggle> code to fake chapter depth; expand step-by-step explanations in the main sections."
+            )
+        if len(inline_fences) < 4:
+            errors.append(
+                f"[CH10-BENCHMARK-PAYLOADS] Main body (outside <toggle>) has only {len(inline_fences)} concrete payload/code walkthrough block(s) (< 4 minimum). "
+                "Unpack real wire JSON payloads or 10-20 line core code mechanisms in-situ like Chapter 10 & Chapter 01."
+            )
+        if len(img_tags) < 26:
+            errors.append(
+                f"[CH10-BENCHMARK-VISUALS] Chapter embeds only {len(img_tags)} visual(s) (< 26 minimum)."
+            )
 
     if run_python:
         blocks = re.findall(r"`{3,}py(?:thon)?\n(.*?)`{3,}", text, flags=re.S)
@@ -163,8 +217,8 @@ def lint_markdown(
     return errors
 
 
-def lint_visual_scripts(script_dir: Path) -> list[str]:
-    """Static source gate blocking custom rRect / box-card calls in visual generator scripts."""
+def lint_visual_scripts(script_dir: Path, profile: str = "snippet") -> list[str]:
+    """Static source gate blocking custom rRect, wide slotTape capsules, & low primitive diversity."""
     errors: list[str] = []
     if not script_dir.exists():
         return [f"Script directory does not exist: {script_dir}"]
@@ -173,6 +227,8 @@ def lint_visual_scripts(script_dir: Path) -> list[str]:
         p for p in script_dir.iterdir()
         if p.is_file() and p.suffix in {".cjs", ".js", ".mjs", ".svg"} and p.name != "viz_geo.cjs"
     )
+    used_families: set[str] = set()
+
     for sp in scripts:
         src = sp.read_text(encoding="utf-8", errors="replace")
         if sp.suffix == ".svg":
@@ -186,6 +242,23 @@ def lint_visual_scripts(script_dir: Path) -> list[str]:
                         errors.append(f"[ZERO-BOX-SCRIPT] {sp.name}: large SVG <rect width={w} height={h}> card forbidden")
             continue
 
+        for fam, pat in PRIMITIVE_FAMILIES.items():
+            if pat.search(src):
+                used_families.add(fam)
+
+        # Static scan for disguised wide slotTape pills (`slotTape(... { w: 200 ... })`)
+        for sm in re.finditer(r"\bslotTape\s*\((.*?)\]\s*(?:,|\))", src, flags=re.S):
+            body = sm.group(1)
+            widths = [int(wm.group(1)) for wm in re.finditer(r"\bw\s*:\s*(\d+)", body)]
+            limit = 112 if len(widths) == 1 else 136
+            for w in widths:
+                if w > limit:
+                    ln_no = src[:sm.start()].count("\n") + 1
+                    errors.append(
+                        f"[ZERO-PILL-SCRIPT] {sp.name}:{ln_no}: slotTape cell w={w}px > {limit}px limit "
+                        "(disguised wide capsule box forbidden; use real geometric primitives)"
+                    )
+
         for idx, ln in enumerate(src.splitlines(), 1):
             stripped = ln.strip()
             if stripped.startswith("//"):
@@ -193,11 +266,18 @@ def lint_visual_scripts(script_dir: Path) -> list[str]:
             for pat, msg in FORBIDDEN_SCRIPT_PATTERNS:
                 if pat.search(stripped):
                     errors.append(f"[ZERO-BOX-SCRIPT] {sp.name}:{idx}: {msg}: {stripped[:75]}")
+
+    if profile == "chapter" and scripts:
+        if len(used_families) < 6:
+            missing = sorted(set(PRIMITIVE_FAMILIES) - used_families)
+            errors.append(
+                f"[CH10-VISUAL-DIVERSITY] Chapter visual scripts use only {len(used_families)}/8 geometric families "
+                f"({sorted(used_families)}); >= 6 required to match Chapter 10 visual richness. Unused: {missing}"
+            )
     return errors
 
 
 def _cluster_positions(indices) -> list[int]:
-    """Collapse contiguous index runs into boundary positions (never sampling every 6px inside solid fills)."""
     if len(indices) == 0:
         return []
     out: list[int] = []
@@ -223,13 +303,6 @@ def _cluster_positions(indices) -> list[int]:
 
 
 def _detect_box_cards_in_rgb(arr, min_w: int = 230, min_h: int = 96) -> tuple[float, list[tuple[int, int, int, int]]]:
-    """
-    Fast computer-vision detector on @2x RGB image array:
-    1) Computes open light-background whitespace ratio (R>=240, G>=242, B>=245).
-    2) Detects closed axis-aligned 2D rectangular card borders (width >= min_w, height >= min_h,
-       excluding full-canvas outer border >= 86% canvas width and 3D cylinder drums with elliptical top rims)
-       where all 4 sides share a coherent stroke color, connect near corners, and enclose a uniform interior with text.
-    """
     import numpy as np
 
     H, W, _ = arr.shape
@@ -288,7 +361,6 @@ def _detect_box_cards_in_rgb(arr, min_w: int = 230, min_h: int = 96) -> tuple[fl
                     ) < 0.84:
                         continue
 
-                    # 4-side border stroke color coherence: all 4 borders of a real card share one stroke style
                     top_px = arr[ty0:ty1, x1 + pad_x:x2 - pad_x][top_band]
                     bot_px = arr[by0:by1, x1 + pad_x:x2 - pad_x][bot_band]
                     left_px = arr[y1 + pad_y:y2 - pad_y, lx0:lx1][left_band]
@@ -302,7 +374,6 @@ def _detect_box_cards_in_rgb(arr, min_w: int = 230, min_h: int = 96) -> tuple[fl
                     if float((side_cols.max(axis=0) - side_cols.min(axis=0)).max()) > 45.0:
                         continue
 
-                    # Corner connectedness: rounded corners (r <= 14 @1x = 28 @2x) still connect near all 4 corners
                     border_col = side_cols.mean(axis=0)
                     corners_ok = 0
                     for cx0, cy0 in ((x1, y1), (x2 - 26, y1), (x1, y2 - 26), (x2 - 26, y2 - 26)):
@@ -312,7 +383,6 @@ def _detect_box_cards_in_rgb(arr, min_w: int = 230, min_h: int = 96) -> tuple[fl
                     if corners_ok < 4:
                         continue
 
-                    # Exclude 3D cylinder drums: a cylinder has a second elliptical rim curve 12..36px below y1
                     rim_zone = stroke_mask[min(H, y1 + 12):min(H, y1 + 36), x1 + pad_x:x2 - pad_x]
                     if rim_zone.size > 0 and float(rim_zone.any(axis=0).mean()) >= 0.72:
                         continue
@@ -330,7 +400,46 @@ def _detect_box_cards_in_rgb(arr, min_w: int = 230, min_h: int = 96) -> tuple[fl
     return whitespace_ratio, boxes
 
 
-def lint_visual_images(visual_dir: Path, min_whitespace: float = 0.45, max_boxes_per_image: int = 0) -> list[str]:
+def _audit_gif_continuous_motion(im, filename: str, min_frames: int = 40, min_active_ratio: float = 0.35) -> list[str]:
+    """
+    Block 3-frame static PPT jump-cut GIFs (`if (p < 0.33) ... else if (p < 0.66) ...`).
+    Requires >= min_frames total frames and >= min_active_ratio of adjacent frame transitions
+    to exhibit genuine visual motion (interpolated playheads, flowing packets, growing curves/bars).
+    """
+    import numpy as np
+
+    errs: list[str] = []
+    nf = getattr(im, "n_frames", 1)
+    if nf < min_frames:
+        return [f"[GIF-MOTION-GATE] {filename}: only {nf} frames (< {min_frames} minimum for smooth 20fps animation)"]
+
+    active_steps = 0
+    prev_arr = None
+    for idx in range(nf):
+        im.seek(idx)
+        # Downsample 2x for fast vector diff across all 75+ frames (< 40ms per GIF)
+        cur_arr = np.asarray(im.convert("RGB"), dtype=np.int16)[::2, ::2, :]
+        if prev_arr is not None:
+            changed_px = float((np.abs(cur_arr - prev_arr).max(axis=2) > 10).mean())
+            if changed_px >= 0.0008:
+                active_steps += 1
+        prev_arr = cur_arr
+
+    ratio = active_steps / max(1, nf - 1)
+    if ratio < min_active_ratio:
+        errs.append(
+            f"[GIF-STATIC-JUMPCUT] {filename}: only {active_steps}/{nf - 1} ({ratio:.1%}) frame transitions move "
+            f"(< {min_active_ratio:.0%} minimum). Static 3-phase PPT jump-cuts are forbidden; animate continuous trajectories."
+        )
+    return errs
+
+
+def lint_visual_images(
+    visual_dir: Path,
+    min_whitespace: float = 0.45,
+    max_boxes_per_image: int = 0,
+    profile: str = "snippet",
+) -> list[str]:
     """Pixel-level computer-vision audit of rendered PNGs and animated GIFs."""
     from PIL import Image
     import numpy as np
@@ -346,16 +455,22 @@ def lint_visual_images(visual_dir: Path, min_whitespace: float = 0.45, max_boxes
     if not files:
         return [f"No visual .png/.gif files found in {visual_dir}"]
 
+    gif_count = sum(1 for p in files if p.suffix.lower() == ".gif")
+    if profile == "chapter" and gif_count < 3:
+        errors.append(f"[CH10-BENCHMARK-GIFS] Chapter has only {gif_count} animated GIF(s) (< 3 minimum).")
+
     for fp in files:
         with Image.open(fp) as im:
+            if fp.suffix.lower() == ".gif":
+                errors.extend(_audit_gif_continuous_motion(im, fp.name))
+
             frames_to_check = [0]
             if fp.suffix.lower() == ".gif" and getattr(im, "n_frames", 1) > 1:
                 nf = im.n_frames
                 frames_to_check = sorted({0, nf // 3, (2 * nf) // 3, nf - 1})
 
             for f_idx in frames_to_check:
-                if f_idx > 0:
-                    im.seek(f_idx)
+                im.seek(f_idx)
                 rgb = np.asarray(im.convert("RGB"))
                 scale = 2 if rgb.shape[1] >= 1400 else 1
                 ws_ratio, boxes = _detect_box_cards_in_rgb(
@@ -379,12 +494,13 @@ def lint_visual_images(visual_dir: Path, min_whitespace: float = 0.45, max_boxes
 def main() -> int:
     parser = argparse.ArgumentParser(description="Lint technical-writing Markdown and Zero-Box Visuals.")
     parser.add_argument("path", type=Path, help="Markdown file to check")
+    parser.add_argument("--profile", choices=["snippet", "chapter"], default="snippet", help="Quality profile ('chapter' enforces Ch 10 golden baseline)")
     parser.add_argument("--max-para-chars", type=int, default=240, help="Max plain-text chars per prose paragraph")
     parser.add_argument("--max-prose-streak", type=int, default=5, help="Max consecutive prose blocks before a visual/table (0 disables)")
     parser.add_argument("--run-python", action="store_true", help="Execute embedded Python code blocks")
-    parser.add_argument("--visual-dir", type=Path, default=None, help="Directory of rendered PNG/GIF visuals to audit for box cards & whitespace")
-    parser.add_argument("--script-dir", type=Path, default=None, help="Directory of visual generator scripts to audit against raw box helpers")
-    parser.add_argument("--min-whitespace", type=float, default=0.45, help="Minimum light-background whitespace ratio for visuals")
+    parser.add_argument("--visual-dir", type=Path, default=None, help="Directory of rendered PNG/GIF visuals to audit")
+    parser.add_argument("--script-dir", type=Path, default=None, help="Directory of visual generator scripts to audit")
+    parser.add_argument("--min-whitespace", type=float, default=0.45, help="Minimum light-background whitespace ratio")
     args = parser.parse_args()
 
     content = args.path.read_text(encoding="utf-8")
@@ -393,17 +509,18 @@ def main() -> int:
         max_para_chars=args.max_para_chars,
         max_prose_streak=args.max_prose_streak,
         run_python=args.run_python,
+        profile=args.profile,
     )
     if args.script_dir is not None:
-        errs.extend(lint_visual_scripts(args.script_dir))
+        errs.extend(lint_visual_scripts(args.script_dir, profile=args.profile))
     if args.visual_dir is not None:
-        errs.extend(lint_visual_images(args.visual_dir, min_whitespace=args.min_whitespace))
+        errs.extend(lint_visual_images(args.visual_dir, min_whitespace=args.min_whitespace, profile=args.profile))
 
     if errs:
         for e in errs:
             print(f"[FAIL] {e}", file=sys.stderr)
         return 1
-    print(f"[PASS] {args.path.name}: all technical-writing prose & zero-box visual gates passed.")
+    print(f"[PASS] {args.path.name} (profile={args.profile}): all technical-writing prose & visual gates passed.")
     return 0
 
 

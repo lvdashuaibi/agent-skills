@@ -7,7 +7,7 @@ description: >-
 
 # 技术文档、图解与口播讲稿
 
-撰写或重构任何技术文档，先完成**前置调研与读者认知设计**，再按**五大正交原则**行文制图；用户显式指定的受众、篇幅与格式要求优先。具体编排步骤、存量诊断与防补丁演进守则见 [工作流与演进守则](references/incremental-explanation.md)，跨场景对照见 [正反例对照库](references/good-bad-cases.md)；自绘静态配图与动图统一基于零方框几何原语库 [scripts/viz_geo.cjs](scripts/viz_geo.cjs) 生成，定稿与上传前必须通过 [scripts/verify_and_pack.py](scripts/verify_and_pack.py)（内含 [scripts/lint_doc.py](scripts/lint_doc.py) 排版、代码实跑与像素级方框门禁）。
+撰写或重构任何技术文档，先完成**前置调研与读者认知设计**，再按**五大正交原则**行文制图；用户显式指定的受众、篇幅与格式要求优先。具体编排步骤、存量诊断与防补丁演进守则见 [工作流与演进守则](references/incremental-explanation.md)，跨场景对照见 [正反例对照库](references/good-bad-cases.md)；自绘静态配图与动图统一基于零方框几何原语库 [scripts/viz_geo.cjs](scripts/viz_geo.cjs) 生成。定稿与同步外部知识库前，必须同时通过**确定性第 10 章基线门禁**（[references/golden-benchmark.json](references/golden-benchmark.json)、[scripts/lint_doc.py](scripts/lint_doc.py)）与**独立上下文对抗盲审**（联动 `quality-gate` 与 [references/critic-rubric.md](references/critic-rubric.md)），最终由 [scripts/verify_and_pack.py](scripts/verify_and_pack.py) 签发双签通行证解锁发布钩子。
 
 ---
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "跨 Agent 质量硬门禁"
+  short_description: "通过独立上下文盲审、哈希通行证与宿主 PreToolUse 钩子拦截钻空子与质量衰减"
+  default_prompt: "用 $quality-gate 为当前交付任务执行确定性门禁、独立上下文对抗盲审与双签通行证核验。"
